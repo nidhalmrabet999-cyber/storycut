@@ -16,6 +16,10 @@ import StoryRemotionPlayer, {
   unlockTimelineAudioContext,
 } from "@/components/StoryRemotionPlayer";
 import VoiceLibraryPicker from "@/components/VoiceLibraryPicker";
+import {
+  padDurationForVoiceover,
+  probeAudioDuration,
+} from "@/lib/audio-duration";
 import { DEFAULT_MOTION_PRESET_ID } from "@/lib/motion-presets";
 import { createMatchThumbnail } from "@/lib/panel-imaging";
 import { validateMatchResponse } from "@/lib/story-validation";
@@ -59,34 +63,6 @@ function dataUrlToBlobUrl(dataUrl: string): string {
   const binary = atob(match[2]);
   const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
   return URL.createObjectURL(new Blob([bytes], { type: match[1] }));
-}
-
-function probeAudioDuration(audioUrl: string): Promise<number | null> {
-  return new Promise((resolve) => {
-    const audio = new Audio(audioUrl);
-    let settled = false;
-    const cleanup = () => {
-      audio.onloadedmetadata = null;
-      audio.onerror = null;
-      window.clearTimeout(timer);
-    };
-    const finish = (duration: number | null) => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      cleanup();
-      resolve(duration);
-    };
-    const timer = window.setTimeout(() => finish(null), 3000);
-    audio.onloadedmetadata = () => {
-      const duration = Number.isFinite(audio.duration) ? audio.duration : null;
-      finish(duration);
-    };
-    audio.onerror = () => {
-      finish(null);
-    };
-  });
 }
 
 const BLANK_BEAT_MOTIONS = [
@@ -525,13 +501,10 @@ export default function StudioWorkspace() {
           if (!generated) {
             return beat;
           }
-          const paddedDuration =
-            generated.durationSec !== null
-              ? Math.max(
-                  beat.durationSec,
-                  Math.ceil((generated.durationSec + 0.55) * 10) / 10,
-                )
-              : beat.durationSec;
+          const paddedDuration = padDurationForVoiceover(
+            generated.durationSec,
+            beat.durationSec,
+          );
           return {
             ...beat,
             audioUrl: generated.url,

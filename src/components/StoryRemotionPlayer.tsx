@@ -20,6 +20,13 @@ import {
   useRef,
   useState,
 } from "react";
+import {
+  TIMELINE_CROSSFADE_FRAMES,
+  TIMELINE_FPS,
+  computeBeatRanges,
+  selectActiveAudioRange,
+  type BeatAudioRange,
+} from "@/lib/audio-duration";
 import { createStoryProjectArchiveAsync } from "@/lib/story-export";
 import StoryComposition from "@/remotion/StoryComposition";
 import type {
@@ -41,69 +48,11 @@ interface StoryRemotionPlayerProps {
   autoPlayNonce?: number;
 }
 
-const FPS = 30;
-const CROSSFADE_FRAMES = 10;
+const FPS = TIMELINE_FPS;
+const CROSSFADE_FRAMES = TIMELINE_CROSSFADE_FRAMES;
 
-export function computeBeatRanges(beats: StoryBeat[]) {
-  let cursor = 0;
-  return beats.map((beat, index) => {
-    const frames = Math.max(1, Math.round(beat.durationSec * FPS));
-    const startFrame = cursor;
-    const endFrame = startFrame + frames;
-    const overlap =
-      index < beats.length - 1
-        ? Math.min(CROSSFADE_FRAMES, Math.floor(frames / 2))
-        : 0;
-    cursor += frames - overlap;
-    return { beat, index, startFrame, endFrame };
-  });
-}
-
-export type BeatRange = ReturnType<typeof computeBeatRanges>[number];
-
-export function selectActiveAudioRange(
-  ranges: BeatRange[],
-  frame: number,
-  currentAudioBeatKey: string | null,
-  currentSpeechBeatKey: string | null,
-  forceSeek = false,
-): BeatRange | undefined {
-  const matching = ranges.filter(
-    (range) => frame >= range.startFrame && frame < range.endFrame,
-  );
-  if (matching.length === 0) {
-    return undefined;
-  }
-
-  if (!forceSeek) {
-    if (currentAudioBeatKey !== null) {
-      const stillPlayingAudio = matching.find(
-        (range) =>
-          range.beat.audioUrl &&
-          `${range.index}:${range.beat.audioUrl}` === currentAudioBeatKey,
-      );
-      if (stillPlayingAudio) {
-        return stillPlayingAudio;
-      }
-    }
-    if (currentSpeechBeatKey !== null) {
-      const stillSpeaking = matching.find(
-        (range) =>
-          !range.beat.audioUrl &&
-          `speech:${range.index}:${range.beat.narration.trim()}` ===
-            currentSpeechBeatKey,
-      );
-      if (stillSpeaking) {
-        return stillSpeaking;
-      }
-    }
-  }
-
-  return (
-    [...matching].reverse().find((range) => Boolean(range.beat.audioUrl)) ??
-    matching[matching.length - 1]
-  );
-}
+export { computeBeatRanges, selectActiveAudioRange };
+export type BeatRange = BeatAudioRange;
 
 function getAudioContextConstructor(): typeof AudioContext | null {
   if (typeof window === "undefined") {
@@ -421,7 +370,9 @@ export default function StoryRemotionPlayer({
           return;
         }
 
-        const offsetSec = Math.max(0, (frame - active.startFrame) / FPS);
+        const frameDelta = Math.max(0, frame - active.startFrame);
+        const offsetSec =
+          !forceSeek && frameDelta <= CROSSFADE_FRAMES ? 0 : frameDelta / FPS;
         if (offsetSec >= buffer.duration) {
           if (activeBeatKeyRef.current === beatKey) {
             activeBeatKeyRef.current = null;

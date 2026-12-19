@@ -1,6 +1,9 @@
 import { GoogleGenAI } from "@google/genai";
 import { NextResponse } from "next/server";
-import { buildHerklizPromptInstructions } from "@/lib/herkliz-narration";
+import {
+  buildHerklizPromptInstructions,
+  sanitizeHerklizNarration,
+} from "@/lib/herkliz-narration";
 import {
   BASE_MOTION_TYPES,
   MOTION_PRESETS,
@@ -302,7 +305,15 @@ export async function POST(request: Request) {
       break;
     }
 
-    return NextResponse.json(matchResponse);
+    const sanitizedResponse = {
+      ...matchResponse,
+      beats: matchResponse.beats.map((beat) => ({
+        ...beat,
+        narration: sanitizeHerklizNarration(beat.narration) || beat.narration,
+      })),
+    };
+
+    return NextResponse.json(sanitizedResponse);
   }
 
   if (lastError !== undefined) {

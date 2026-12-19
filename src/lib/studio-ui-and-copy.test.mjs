@@ -320,14 +320,71 @@ test("StoryComposition renders visible captions at frame 0 in word and line mode
   assert.doesNotMatch(emptyHtml, /aria-label=/);
 });
 
-test("VO playback does not cut off during crossfade overlap and durationSec pads past crossfade", () => {
-  const studioWorkspace = readRepoFile("src/components/StudioWorkspace.tsx");
-  const beatEditor = readRepoFile("src/components/BeatEditor.tsx");
-  const remotionPlayer = readRepoFile("src/components/StoryRemotionPlayer.tsx");
-  const matchRoute = readRepoFile("src/app/api/match-panels/route.ts");
+test("VO playback does not cut off during crossfade overlap and durationSec pads past crossfade", async () => {
+  const {
+    computeBeatRanges,
+    padDurationForVoiceover,
+    selectActiveAudioRange,
+  } = await import("./audio-duration.ts");
+  const {
+    findHerklizViolations,
+    sanitizeHerklizNarration,
+  } = await import("./herkliz-narration.ts");
 
-  assert.match(studioWorkspace, /generated\.durationSec \+ 0\.55/);
-  assert.match(beatEditor, /duration \+ 0\.55/);
-  assert.match(remotionPlayer, /selectActiveAudioRange\(/);
+  assert.equal(padDurationForVoiceover(2.0, 1.5), 2.6);
+  assert.equal(padDurationForVoiceover(2.0, 3.5), 3.5);
+  assert.equal(padDurationForVoiceover(null, 2.0), 2.0);
+
+  const beats = [
+    {
+      panelId: 1,
+      imageUrl: "data:image/png;base64,iVBORw0KGgo=",
+      narration: "First line...",
+      sfx: "",
+      motion: "zoom_in",
+      durationSec: 2.0,
+      audioUrl: "blob:beat-1",
+    },
+    {
+      panelId: 2,
+      imageUrl: "data:image/png;base64,iVBORw0KGgo=",
+      narration: "Dead wrong.",
+      sfx: "",
+      motion: "zoom_out",
+      durationSec: 2.0,
+      audioUrl: "blob:beat-2",
+    },
+  ];
+  const ranges = computeBeatRanges(beats);
+  assert.equal(ranges[0].startFrame, 0);
+  assert.equal(ranges[0].endFrame, 60);
+  assert.equal(ranges[1].startFrame, 50);
+  assert.equal(ranges[1].endFrame, 110);
+
+  // During crossfade (frame 55), active beat 0 must keep playing until it finishes
+  const stillPlaying = selectActiveAudioRange(ranges, 55, "0:blob:beat-1", null, false);
+  assert.equal(stillPlaying?.index, 0);
+
+  // Once beat 0 finishes (active key cleared), beat 1 takes over
+  const nextBeat = selectActiveAudioRange(ranges, 55, null, null, false);
+  assert.equal(nextBeat?.index, 1);
+
+  // Explicit seek during overlap selects the incoming beat
+  const seeked = selectActiveAudioRange(ranges, 55, "0:blob:beat-1", null, true);
+  assert.equal(seeked?.index, 1);
+
+  // Herkliz anti-cliche detection & deterministic sanitization
+  const rawCliche = "Little did he know, it wasn't just a delve; it was a tapestry.";
+  const violations = findHerklizViolations(rawCliche);
+  assert.ok(violations.includes("delve"));
+  assert.ok(violations.includes("tapestry"));
+  assert.ok(violations.includes("Little did he know"));
+
+  const sanitized = sanitizeHerklizNarration(rawCliche);
+  assert.equal(findHerklizViolations(sanitized).length, 0);
+  assert.ok(sanitized.length > 0 && sanitized.length <= 140);
+
+  const matchRoute = readRepoFile("src/app/api/match-panels/route.ts");
   assert.match(matchRoute, /buildHerklizPromptInstructions\(\)/);
+  assert.match(matchRoute, /sanitizeHerklizNarration\(/);
 });

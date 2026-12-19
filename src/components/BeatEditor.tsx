@@ -20,6 +20,10 @@ import {
   unlockTimelineAudioContext,
 } from "@/components/StoryRemotionPlayer";
 import {
+  padDurationForVoiceover,
+  probeAudioDuration,
+} from "@/lib/audio-duration";
+import {
   MOTION_PRESETS,
   MOTION_PRESET_CATEGORIES,
   getMotionPreset,
@@ -44,25 +48,6 @@ interface BeatEditorProps {
 
 const MAX_AUDIO_BYTES = 10 * 1024 * 1024;
 const ACCEPTED_AUDIO_EXTENSIONS = /\.(mp3|wav|m4a|ogg|webm)$/i;
-
-function probeAudioDuration(audioUrl: string): Promise<number | null> {
-  return new Promise((resolve) => {
-    const audio = new Audio(audioUrl);
-    const cleanup = () => {
-      audio.onloadedmetadata = null;
-      audio.onerror = null;
-    };
-    audio.onloadedmetadata = () => {
-      const duration = Number.isFinite(audio.duration) ? audio.duration : null;
-      cleanup();
-      resolve(duration);
-    };
-    audio.onerror = () => {
-      cleanup();
-      resolve(null);
-    };
-  });
-}
 
 function formatRuntime(totalSeconds: number): string {
   const rounded = Math.round(totalSeconds * 10) / 10;
@@ -265,10 +250,7 @@ export default function BeatEditor({
       }
       const blobUrl = URL.createObjectURL(file);
       const duration = await probeAudioDuration(blobUrl);
-      const paddedDuration =
-        duration !== null
-          ? Math.max(beat.durationSec, Math.ceil((duration + 0.55) * 10) / 10)
-          : beat.durationSec;
+      const paddedDuration = padDurationForVoiceover(duration, beat.durationSec);
       onChange(beat.panelId, {
         audioUrl: blobUrl,
         audioSource: "custom",
